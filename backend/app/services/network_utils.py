@@ -79,12 +79,84 @@ def get_network_interfaces() -> list[dict]:
                 logger.debug("Error getting info for interface %s: %s", name, e)
 
     except ImportError:
-        # fcntl not available (Windows)
-        logger.warning("fcntl not available, interface detection limited")
+        # fcntl not available (Windows) — use the cross-platform psutil path.
+        logger.debug("fcntl not available, using psutil for interface detection")
+        return _psutil_get_network_interfaces()
     except Exception as e:
         logger.error("Error enumerating interfaces: %s", e)
 
     return interfaces
+
+
+def _psutil_get_all_ips() -> list[dict]:
+    """Cross-platform interface enumeration via psutil (works on Windows).
+
+    psutil exposes every IPv4 address per interface, so secondary/alias IPs
+    are included just like the Linux `ip addr` path. Returns the same shape as
+    get_all_interface_ips(): name, ip, netmask, subnet, is_alias, label.
+
+    No adapter filtering beyond the shared EXCLUDED_INTERFACE_PREFIXES (which
+    only match Linux-style names) — on Windows every interface is shown.
+    """
+    try:
+        import psutil
+    except ImportError:
+        logger.warning("psutil not available, cannot enumerate interfaces")
+        return []
+
+    try:
+        addrs = psutil.net_if_addrs()
+        stats = psutil.net_if_stats()
+    except Exception as e:
+        logger.error("psutil interface enumeration failed: %s", e)
+        return []
+
+    entries = []
+    for ifname, snics in addrs.items():
+        if _is_excluded(ifname):
+            continue
+
+        # Skip interfaces that are administratively down / unplugged.
+        st = stats.get(ifname)
+        if st is not None and not st.isup:
+            continue
+
+        ipv4_count = 0
+        for snic in snics:
+            if snic.family != socket.AF_INET:
+                continue
+
+            ip = snic.address or ""
+            netmask = snic.netmask or "255.255.255.0"
+
+            try:
+                network = ipaddress.IPv4Network(f"{ip}/{netmask}", strict=False)
+            except ValueError:
+                continue
+
+            entries.append(
+                {
+                    "name": ifname,
+                    "ip": ip,
+                    "netmask": str(network.netmask),
+                    "subnet": str(network),
+                    # First IPv4 on the interface is primary; the rest are aliases.
+                    "is_alias": ipv4_count > 0,
+                    "label": ifname,
+                }
+            )
+            ipv4_count += 1
+
+    entries.sort(key=lambda e: (e["name"], e["is_alias"], e["ip"]))
+    return entries
+
+
+def _psutil_get_network_interfaces() -> list[dict]:
+    """psutil-backed variant of get_network_interfaces() (name/ip/netmask/subnet)."""
+    return [
+        {"name": e["name"], "ip": e["ip"], "netmask": e["netmask"], "subnet": e["subnet"]}
+        for e in _psutil_get_all_ips()
+    ]
 
 
 def get_all_interface_ips() -> list[dict]:
@@ -158,7 +230,17 @@ def get_all_interface_ips() -> list[dict]:
 
 
 def _fallback_get_all_ips() -> list[dict]:
-    """Fallback: wrap get_network_interfaces() result with alias fields."""
+    """Fallback when `ip` is unavailable.
+
+    Prefers psutil (cross-platform, exposes alias IPs) so Windows hosts — where
+    the `ip` command and fcntl/ioctl are both absent — still get a populated
+    interface list. Falls back to wrapping the ioctl-based
+    get_network_interfaces() result if psutil yields nothing.
+    """
+    entries = _psutil_get_all_ips()
+    if entries:
+        return entries
+
     return [
         {
             **iface,
