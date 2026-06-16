@@ -26,6 +26,7 @@ from backend.app.models.printer import Printer
 from backend.app.services.archive import ArchiveService
 from backend.app.services.bambu_ftp import (
     cache_3mf_download,
+    compute_file_md5,
     delete_file_async,
     get_ftp_retry_settings,
     upload_file_async,
@@ -678,6 +679,7 @@ class BackgroundDispatchService:
                     vibration_cali=job.options.get("vibration_cali", True),
                     layer_inspect=job.options.get("layer_inspect", False),
                     use_ams=job.options.get("use_ams", True),
+                    file_md5=compute_file_md5(file_path),
                 )
 
                 if not started:
@@ -876,6 +878,7 @@ class BackgroundDispatchService:
                     vibration_cali=job.options.get("vibration_cali", True),
                     layer_inspect=job.options.get("layer_inspect", False),
                     use_ams=job.options.get("use_ams", True),
+                    file_md5=compute_file_md5(file_path),
                 )
 
                 if not started:

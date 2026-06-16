@@ -505,6 +505,7 @@ class PrinterManager:
         layer_inspect: bool = False,
         timelapse: bool = False,
         use_ams: bool = True,
+        file_md5: str | None = None,
     ) -> bool:
         """Start a print on a connected printer."""
         caller = traceback.extract_stack(limit=3)[0]
@@ -527,6 +528,7 @@ class PrinterManager:
                 vibration_cali=vibration_cali,
                 layer_inspect=layer_inspect,
                 use_ams=use_ams,
+                file_md5=file_md5,
             )
         return False
 

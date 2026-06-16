@@ -1,5 +1,6 @@
 import asyncio
 import ftplib  # nosec B402
+import hashlib
 import logging
 import os
 import socket
@@ -15,6 +16,26 @@ from typing import TypeVar
 logger = logging.getLogger(__name__)
 
 T = TypeVar("T")
+
+
+def compute_file_md5(path: "Path | str") -> str | None:
+    """Hex md5 digest of a local file, or None if it can't be read.
+
+    Used to populate the ``md5`` field of a ``project_file`` print command.
+    Newer firmware (A1 01.08.x) silently drops a print whose md5 is blank —
+    it no longer treats "" as "skip validation" — so the digest must match the
+    bytes uploaded to the printer. Returns None on read failure so callers fall
+    back to the legacy empty-md5 behaviour rather than block the print.
+    """
+    try:
+        digest = hashlib.md5(usedforsecurity=False)
+        with open(path, "rb") as f:
+            for chunk in iter(lambda: f.read(1024 * 1024), b""):
+                digest.update(chunk)
+        return digest.hexdigest()
+    except OSError as e:
+        logger.warning("Could not compute md5 for %s: %s", path, e)
+        return None
 
 
 class FileNotOnPrinterError(Exception):

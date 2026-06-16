@@ -1150,6 +1150,8 @@ class SimpleMQTTServer:
             message = payload[idx:].decode("utf-8")
 
             logger.info("MQTT publish to %s: %s...", topic, message[:100])
+            if "project_file" in message:
+                logger.info("[FULL project_file capture] %s", message)
 
             # Only handle publishes on *some* device/.../request topic. The
             # serial is taken from the topic rather than compared against

@@ -3287,6 +3287,7 @@ class BambuMQTTClient:
         layer_inspect: bool = False,
         timelapse: bool = False,
         use_ams: bool = True,
+        file_md5: str | None = None,
     ):
         """Start a print job on the printer.
 
@@ -3303,6 +3304,10 @@ class BambuMQTTClient:
             vibration_cali: Vibration compensation calibration
             layer_inspect: First layer AI inspection
             use_ams: Use AMS for automatic filament changes
+            file_md5: Hex md5 digest of the uploaded file. Newer firmware
+                (e.g. A1 01.08.x) silently drops a project_file whose md5 is
+                blank — it no longer treats "" as "skip validation". When None,
+                falls back to "" (legacy behaviour) for older firmware.
         """
         if self._client and self.state.connected:
             # Bambu print command format — matches Bambu Studio's format.
@@ -3389,10 +3394,12 @@ class BambuMQTTClient:
             # timestamp and report compounding durations on repeat replays (#1011).
             # BambuStudio mints fresh IDs per submission; matching that behavior
             # makes the printer emit a clean state-transition for each job.
-            # md5 is left empty — firmware historically accepts "" as "skip
-            # validation" (unlike Studio, we don't have the file's real md5 here
-            # without re-reading the upload, and sending a synthetic wrong digest
-            # risks activation of md5 verification on some firmwares).
+            # md5: send the file's real digest when the caller supplies it.
+            # Firmware historically accepted "" as "skip validation", but newer
+            # builds (A1 01.08.x) treat a blank md5 as a mismatch and silently
+            # drop the project_file (printer stays IDLE, no error). The scheduler
+            # computes the digest from the uploaded file and passes it in; we
+            # fall back to "" only when it's unavailable (legacy behaviour).
             # Cap at signed int32 max: P1S firmware (01.10.00.00) clamps oversized
             # task identity fields to 2**31-1, so raw epoch-ms (13 digits, ~1.7e12)
             # overflows and every submission ends up with the same task_id from
@@ -3412,7 +3419,7 @@ class BambuMQTTClient:
                     "param": f"Metadata/plate_{plate_id}.gcode",
                     "url": f"ftp://{filename}",
                     "file": filename,
-                    "md5": "",
+                    "md5": file_md5 or "",
                     "bed_type": "auto",
                     "timelapse": timelapse,
                     "bed_leveling": bed_levelling,

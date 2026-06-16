@@ -23,6 +23,7 @@ from backend.app.models.spool_assignment import SpoolAssignment
 from backend.app.models.spoolman_slot_assignment import SpoolmanSlotAssignment
 from backend.app.services.bambu_ftp import (
     cache_3mf_download,
+    compute_file_md5,
     delete_file_async,
     get_ftp_retry_settings,
     upload_file_async,
@@ -2142,6 +2143,14 @@ class PrintScheduler:
         pre_subtask_id = getattr(pre_status, "subtask_id", None) if pre_status else None
         pre_gcode_file = getattr(pre_status, "gcode_file", None) if pre_status else None
 
+        # Compute the uploaded file's md5 so the printer's project_file digest
+        # check passes. Newer firmware (A1 01.08.x) silently drops a print with
+        # a blank md5 — it no longer treats "" as "skip validation" — leaving the
+        # printer IDLE with no error. file_path is the exact byte content we FTP'd
+        # (incl. any g-code injection above), so its digest matches what the
+        # printer stored.
+        file_md5 = compute_file_md5(file_path)
+
         # Start the print with AMS mapping, plate_id and print options
         started = printer_manager.start_print(
             item.printer_id,
@@ -2154,6 +2163,7 @@ class PrintScheduler:
             layer_inspect=item.layer_inspect,
             timelapse=item.timelapse,
             use_ams=item.use_ams,
+            file_md5=file_md5,
         )
 
         if started:
