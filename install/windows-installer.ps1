@@ -964,6 +964,58 @@ try {
     }
 
     # ------------------------------------------------------------
+    # Virtual Printer firewall rules
+    # ------------------------------------------------------------
+    #
+    # The web-UI rule above only opens $port. The virtual printer listens on a
+    # separate set of ports that slicers connect to inbound; without these the
+    # printer is discovered (SSDP) but every TCP connection is silently dropped.
+
+    $createVpFirewallRules = Read-YesNo -Question "Open Windows Firewall ports for the Virtual Printer? (slicers can't connect without this)" -DefaultYes $true
+
+    if ($createVpFirewallRules) {
+        # Inbound ports the VP services listen on:
+        #   322 RTSP camera, 990 FTPS control, 2024-2026 A1/P1S proprietary,
+        #   3000/3002 bind/detect, 6000 file-transfer tunnel, 8883 MQTT,
+        #   50000-51000 FTP passive data. UDP 1900/2021 carry SSDP discovery.
+        # Scoped to Domain,Private like the web-UI rule — never Public, so the
+        # printer services stay off untrusted (cafe / hotel / airport) networks.
+        $vpTcpRule = "Bambuddy Virtual Printer (TCP)"
+        $vpUdpRule = "Bambuddy Virtual Printer (SSDP)"
+
+        if (-not (Get-NetFirewallRule -DisplayName $vpTcpRule -ErrorAction SilentlyContinue)) {
+            Write-Log "Creating firewall rule: $vpTcpRule" "INFO" Cyan
+            New-NetFirewallRule `
+                -DisplayName $vpTcpRule `
+                -Direction Inbound `
+                -Protocol TCP `
+                -LocalPort 322,990,3000,3002,6000,8883,'2024-2026','50000-51000' `
+                -Profile Domain,Private `
+                -Action Allow | Out-Null
+        }
+        else {
+            Write-Log "Firewall rule already exists: $vpTcpRule" "WARN" Yellow
+        }
+
+        if (-not (Get-NetFirewallRule -DisplayName $vpUdpRule -ErrorAction SilentlyContinue)) {
+            Write-Log "Creating firewall rule: $vpUdpRule" "INFO" Cyan
+            New-NetFirewallRule `
+                -DisplayName $vpUdpRule `
+                -Direction Inbound `
+                -Protocol UDP `
+                -LocalPort 1900,2021 `
+                -Profile Domain,Private `
+                -Action Allow | Out-Null
+        }
+        else {
+            Write-Log "Firewall rule already exists: $vpUdpRule" "WARN" Yellow
+        }
+
+        Write-Log "Virtual Printer firewall rules created (Domain/Private profiles)." "INFO" Green
+        Write-Log "If your network is classified 'Public', mark it Private (Settings > Network & internet) or the slicer cannot reach the printer." "WARN" Yellow
+    }
+
+    # ------------------------------------------------------------
     # Create start script
     # ------------------------------------------------------------
 
